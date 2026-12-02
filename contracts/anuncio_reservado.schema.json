@@ -1,0 +1,67 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://automarket.furb.br/contracts/anuncio_reservado.schema.json",
+  "title": "Evento ANUNCIO_RESERVADO",
+  "type": "object",
+  "required": [
+    "messageId",
+    "correlationId",
+    "type",
+    "version",
+    "occurredAt",
+    "payload"
+  ],
+  "properties": {
+    "messageId": {
+      "type": "string",
+      "minLength": 8
+    },
+    "correlationId": {
+      "type": "string",
+      "minLength": 8
+    },
+    "type": {
+      "type": "string",
+      "const": "ANUNCIO_RESERVADO"
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "payload": {
+      "type": "object",
+      "required": [
+        "reservationId",
+        "vehicleId",
+        "negotiationId",
+        "buyerId",
+        "expiresAt"
+      ],
+      "properties": {
+        "reservationId": {
+          "type": "string"
+        },
+        "vehicleId": {
+          "type": "string"
+        },
+        "negotiationId": {
+          "type": "string"
+        },
+        "buyerId": {
+          "type": "string"
+        },
+        "sellerId": {
+          "type": "string"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    }
+  }
+}

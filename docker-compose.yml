@@ -1,0 +1,242 @@
+# =============================================================================
+# AutoMarket 2.0 — um único `docker compose up -d --build` sobe TUDO:
+#   MiniStack (S3 + Secrets Manager), RabbitMQ, MongoDB (1 database por serviço),
+#   containers de inicialização (topologia + recursos de nuvem), 4 microsserviços
+#   em 3 linguagens (Java, Python, TypeScript) e o front-end.
+# =============================================================================
+
+x-aws-env: &aws-env
+  AWS_ENDPOINT_URL: ${AWS_ENDPOINT_URL:-http://ministack:4566}
+  AWS_REGION: ${AWS_REGION:-us-east-1}
+  AWS_DEFAULT_REGION: ${AWS_REGION:-us-east-1}
+  AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-test}
+  AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-test}
+  APP_SECRET_ID: ${APP_SECRET_ID:-automarket/app-secrets}
+
+x-mq-env: &mq-env
+  RABBITMQ_URL: ${RABBITMQ_URL:-amqp://guest:guest@rabbitmq:5672/}
+  EVENTS_EXCHANGE: ${EVENTS_EXCHANGE:-automarket.events}
+
+x-infra-ready: &infra-ready
+  mongodb:
+    condition: service_healthy
+  rabbitmq-init:
+    condition: service_completed_successfully
+  aws-init:
+    condition: service_completed_successfully
+
+services:
+  # ------------------------------------------------------------------ NUVEM
+  ministack:
+    image: ministackorg/ministack:latest
+    container_name: automarket-ministack
+    ports:
+      - "4566:4566"
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c \"import urllib.request;urllib.request.urlopen('http://localhost:4566/_ministack/health')\" || python -c \"import urllib.request;urllib.request.urlopen('http://localhost:4566/_ministack/health')\" || wget -qO- http://localhost:4566/_ministack/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [automarket-net]
+
+  aws-init:
+    image: amazon/aws-cli:latest
+    container_name: automarket-aws-init
+    depends_on:
+      - ministack          # o próprio script aguarda o endpoint responder
+    entrypoint: ["/bin/sh", "/scripts/init-aws.sh"]
+    environment:
+      <<: *aws-env
+      S3_BUCKET: ${S3_BUCKET:-automarket-vehicles}
+      SEED_JWT_SECRET: ${SEED_JWT_SECRET:-automarket-2.0-jwt-key-furb-2026-sistemas-distribuidos-troque-isto}
+      SEED_INTERNAL_SECRET: ${SEED_INTERNAL_SECRET:-automarket-internal-secret-2026}
+    volumes:
+      - ./infrastructure/ministack/init-aws.sh:/scripts/init-aws.sh:ro
+    restart: "no"
+    networks: [automarket-net]
+
+  # ------------------------------------------------------------- MENSAGERIA
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    container_name: automarket-rabbitmq
+    hostname: rabbitmq          # nome de nó fixo => filas duráveis sobrevivem a stop/start (F6)
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-guest}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS:-guest}
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+    networks: [automarket-net]
+
+  rabbitmq-init:
+    image: curlimages/curl:latest
+    container_name: automarket-rabbitmq-init
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "/scripts/init-rabbitmq.sh"]
+    environment:
+      RABBITMQ_MGMT_URL: http://rabbitmq:15672/api
+      RABBITMQ_USER: ${RABBITMQ_USER:-guest}
+      RABBITMQ_PASS: ${RABBITMQ_PASS:-guest}
+      EVENTS_EXCHANGE: ${EVENTS_EXCHANGE:-automarket.events}
+      DLQ_NAME: ${DLQ_NAME:-automarket.dlq}
+      QUEUE_DELIVERY_LIMIT: ${QUEUE_DELIVERY_LIMIT:-5}
+      VEHICLES_QUEUE: ${VEHICLES_QUEUE:-vehicles.events.queue}
+      NOTIFICATIONS_QUEUE: ${NOTIFICATIONS_QUEUE:-notifications.events.queue}
+      RESERVATIONS_QUEUE: ${RESERVATIONS_QUEUE:-reservations.events.queue}
+      NEGOTIATIONS_QUEUE: ${NEGOTIATIONS_QUEUE:-negotiations.events.queue}
+    volumes:
+      - ./infrastructure/init-rabbitmq.sh:/scripts/init-rabbitmq.sh:ro
+    restart: "no"
+    networks: [automarket-net]
+
+  # ---------------------------------------------------------------- BANCOS
+  # Um único processo Mongo (ReplicaSet p/ transações), mas UM DATABASE POR SERVIÇO.
+  # Nenhum serviço acessa o database de outro (cada um só conhece a própria URI).
+  mongodb:
+    image: mongo:7.0
+    container_name: automarket-mongodb
+    ports:
+      - "27017:27017"
+    command: ["--replSet", "rs0", "--bind_ip_all", "--port", "27017"]
+    volumes:
+      - mongo_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "try { rs.status().ok } catch (e) { rs.initiate({_id:'rs0', members:[{_id:0, host:'mongodb:27017'}]}).ok }"]
+      interval: 10s
+      timeout: 10s
+      retries: 15
+      start_period: 15s
+    networks: [automarket-net]
+
+  # --------------------------------------------------------- MICROSSERVIÇOS
+  vehicles-service:            # MS01 — Java 17 / Spring Boot
+    build: ./services/vehicles-service
+    container_name: automarket-vehicles
+    ports:
+      - "8081:8081"
+    environment:
+      <<: [*aws-env, *mq-env]
+      SERVER_PORT: 8081
+      SPRING_DATA_MONGODB_URI: ${VEHICLES_MONGO_URI:-mongodb://mongodb:27017/automarket_vehicles?replicaSet=rs0}
+      SPRING_RABBITMQ_ADDRESSES: ${RABBITMQ_URL:-amqp://guest:guest@rabbitmq:5672/}
+      VEHICLES_QUEUE: ${VEHICLES_QUEUE:-vehicles.events.queue}
+      S3_BUCKET: ${S3_BUCKET:-automarket-vehicles}
+      S3_PUBLIC_URL: ${S3_PUBLIC_URL:-http://localhost:4566}
+    depends_on: *infra-ready
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8081/actuator/health | grep -q UP"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 40s
+    restart: unless-stopped
+    networks: [automarket-net]
+
+  negotiations-service:        # MS02 — Python / FastAPI (orquestrador da Saga)
+    build: ./services/negotiations-service
+    container_name: automarket-negotiations
+    ports:
+      - "8082:8082"
+    environment:
+      <<: [*aws-env, *mq-env]
+      PORT: 8082
+      MONGO_URI: ${NEGOTIATIONS_MONGO_URI:-mongodb://mongodb:27017/automarket_negotiations?replicaSet=rs0}
+      NEGOTIATIONS_QUEUE: ${NEGOTIATIONS_QUEUE:-negotiations.events.queue}
+      VEHICLES_SERVICE_URL: ${VEHICLES_SERVICE_URL:-http://vehicles-service:8081}
+      RESERVATIONS_SERVICE_URL: ${RESERVATIONS_SERVICE_URL:-http://reservations-service:8084}
+      RESERVATION_TTL_SECONDS: ${RESERVATION_TTL_SECONDS:-120}
+      RESERVATION_HTTP_TIMEOUT_MS: ${RESERVATION_HTTP_TIMEOUT_MS:-5000}
+      RESERVATION_MAX_RETRIES: ${RESERVATION_MAX_RETRIES:-3}
+      PAYMENT_FAILURE_RATE: ${PAYMENT_FAILURE_RATE:-0.0}
+      PAYMENT_LATENCY_MIN_MS: ${PAYMENT_LATENCY_MIN_MS:-300}
+      PAYMENT_LATENCY_MAX_MS: ${PAYMENT_LATENCY_MAX_MS:-1200}
+      PAYMENT_TIMEOUT_MS: ${PAYMENT_TIMEOUT_MS:-30000}
+    depends_on: *infra-ready
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8082/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+    networks: [automarket-net]
+
+  notifications-service:       # MS03 — Python / FastAPI (2 réplicas na mesma fila: R4)
+    build: ./services/notifications-service
+    deploy:
+      replicas: 2
+    expose:
+      - "8083"
+    environment:
+      <<: [*aws-env, *mq-env]
+      PORT: 8083
+      MONGO_URI: ${NOTIFICATIONS_MONGO_URI:-mongodb://mongodb:27017/automarket_notifications?replicaSet=rs0}
+      NOTIFICATIONS_QUEUE: ${NOTIFICATIONS_QUEUE:-notifications.events.queue}
+      PROCESSING_DELAY_MS: ${PROCESSING_DELAY_MS:-0}
+    depends_on: *infra-ready
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8083/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+    networks: [automarket-net]
+
+  notifications-gateway:       # Nginx: balanceia HTTP entre as réplicas do MS03
+    image: nginx:alpine
+    container_name: automarket-notifications-lb
+    ports:
+      - "8083:8083"
+    volumes:
+      - ./infrastructure/notifications-nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - notifications-service
+    networks: [automarket-net]
+
+  reservations-service:        # MS04 — TypeScript / Node.js (recurso escasso: R2)
+    build: ./services/reservations-service
+    container_name: automarket-reservations
+    ports:
+      - "8084:8084"
+    environment:
+      <<: *mq-env
+      PORT: 8084
+      MONGO_URI: ${RESERVATIONS_MONGO_URI:-mongodb://mongodb:27017/automarket_reservations?replicaSet=rs0}
+      RESERVATIONS_QUEUE: ${RESERVATIONS_QUEUE:-reservations.events.queue}
+      RESERVATION_TTL_SECONDS: ${RESERVATION_TTL_SECONDS:-120}
+    depends_on: *infra-ready
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8084/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+    networks: [automarket-net]
+
+  frontend:
+    build: ./frontend          # descobre o host dos serviços em tempo de execução (sem IP fixo)
+    container_name: automarket-frontend
+    ports:
+      - "3000:80"
+    depends_on:
+      - vehicles-service
+      - negotiations-service
+      - notifications-gateway
+      - reservations-service
+    networks: [automarket-net]
+
+volumes:
+  mongo_data:
+  rabbitmq_data:
+
+networks:
+  automarket-net:
+    driver: bridge

@@ -1,0 +1,56 @@
+asyncapi: 2.6.0
+info:
+  title: AutoMarket 2.0 - Arquitetura Orientada a Eventos
+  version: 2.0.0
+  description: |
+    Todos os eventos são publicados no exchange topic `automarket.events` (RabbitMQ) com
+    routing key = type, sempre dentro do envelope único (envelope.schema.json):
+    messageId, correlationId, type, version, occurredAt, payload.
+    Entrega at-least-once: produtores usam Outbox + publisher confirms;
+    consumidores são idempotentes (messageId gravado na mesma transação do efeito).
+servers:
+  local:
+    url: rabbitmq:5672
+    protocol: amqp
+channels:
+  NOVA_PROPOSTA:
+    description: Proposta criada com veículo reservado e sinal pago.
+    publish: { message: { $ref: '#/components/messages/NovaProposta' } }
+    x-producer: negotiations-service (MS02)
+    x-consumers: [notifications-service]
+  PROPOSTA_ACEITA:
+    description: Vendedor aceitou — evento com VÁRIOS interessados.
+    publish: { message: { $ref: '#/components/messages/PropostaAceita' } }
+    x-producer: negotiations-service (MS02)
+    x-consumers: [vehicles-service, reservations-service, notifications-service]
+  PROPOSTA_RECUSADA:
+    publish: { message: { $ref: '#/components/messages/PropostaRecusada' } }
+    x-producer: negotiations-service (MS02)
+    x-consumers: [reservations-service, notifications-service]
+  NEGOCIACAO_CANCELADA:
+    description: Compensação da Saga (falha no sinal, timeout, resposta tardia).
+    publish: { message: { $ref: '#/components/messages/NegociacaoCancelada' } }
+    x-producer: negotiations-service (MS02)
+    x-consumers: [reservations-service, notifications-service]
+  ANUNCIO_RESERVADO:
+    publish: { message: { $ref: '#/components/messages/AnuncioReservado' } }
+    x-producer: reservations-service (MS04)
+    x-consumers: [vehicles-service]
+  ANUNCIO_LIBERADO:
+    publish: { message: { $ref: '#/components/messages/AnuncioLiberado' } }
+    x-producer: reservations-service (MS04)
+    x-consumers: [vehicles-service]
+  RESERVA_EXPIRADA:
+    description: TTL da reserva venceu — evento com VÁRIOS interessados.
+    publish: { message: { $ref: '#/components/messages/ReservaExpirada' } }
+    x-producer: reservations-service (MS04)
+    x-consumers: [vehicles-service, negotiations-service, notifications-service]
+components:
+  messages:
+    NovaProposta:         { name: NOVA_PROPOSTA,         payload: { $ref: './nova_proposta.schema.json' } }
+    PropostaAceita:       { name: PROPOSTA_ACEITA,       payload: { $ref: './proposta_aceita.schema.json' } }
+    PropostaRecusada:     { name: PROPOSTA_RECUSADA,     payload: { $ref: './proposta_recusada.schema.json' } }
+    NegociacaoCancelada:  { name: NEGOCIACAO_CANCELADA,  payload: { $ref: './negociacao_cancelada.schema.json' } }
+    AnuncioReservado:     { name: ANUNCIO_RESERVADO,     payload: { $ref: './anuncio_reservado.schema.json' } }
+    AnuncioLiberado:      { name: ANUNCIO_LIBERADO,      payload: { $ref: './anuncio_liberado.schema.json' } }
+    ReservaExpirada:      { name: RESERVA_EXPIRADA,      payload: { $ref: './reserva_expirada.schema.json' } }

@@ -1,0 +1,50 @@
+server:
+  port: ${SERVER_PORT:8081}
+
+spring:
+  application:
+    name: vehicles-service
+  data:
+    mongodb:
+      uri: ${SPRING_DATA_MONGODB_URI}
+      auto-index-creation: true
+  rabbitmq:
+    addresses: ${SPRING_RABBITMQ_ADDRESSES}
+    connection-timeout: 5s
+    listener:
+      simple:
+        acknowledge-mode: manual
+        prefetch: 5
+        missing-queues-fatal: false
+        retry:
+          enabled: false
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 10MB
+
+automarket:
+  jwt:
+    expiration-ms: ${JWT_EXPIRATION_MS:86400000}
+  messaging:
+    queue: ${VEHICLES_QUEUE}
+  aws:
+    endpoint: ${AWS_ENDPOINT_URL:}
+    region: ${AWS_REGION:us-east-1}
+    secret-id: ${APP_SECRET_ID}
+  storage:
+    bucket: ${S3_BUCKET}
+    public-url: ${S3_PUBLIC_URL:}
+
+management:
+  health:
+    rabbit:
+      enabled: false   # o serviço continua "vivo" com o broker fora (R6); o listener reconecta sozinho
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html

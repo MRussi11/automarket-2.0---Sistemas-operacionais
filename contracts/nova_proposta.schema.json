@@ -1,0 +1,85 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://automarket.furb.br/contracts/nova_proposta.schema.json",
+  "title": "Evento NOVA_PROPOSTA",
+  "type": "object",
+  "required": [
+    "messageId",
+    "correlationId",
+    "type",
+    "version",
+    "occurredAt",
+    "payload"
+  ],
+  "properties": {
+    "messageId": {
+      "type": "string",
+      "minLength": 8
+    },
+    "correlationId": {
+      "type": "string",
+      "minLength": 8
+    },
+    "type": {
+      "type": "string",
+      "const": "NOVA_PROPOSTA"
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "payload": {
+      "type": "object",
+      "required": [
+        "negotiationId",
+        "vehicleId",
+        "buyerId",
+        "sellerId",
+        "proposedPrice"
+      ],
+      "properties": {
+        "negotiationId": {
+          "type": "string"
+        },
+        "reservationId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "vehicleId": {
+          "type": "string"
+        },
+        "vehicleTitle": {
+          "type": "string"
+        },
+        "buyerId": {
+          "type": "string"
+        },
+        "buyerName": {
+          "type": "string"
+        },
+        "sellerId": {
+          "type": "string"
+        },
+        "sellerName": {
+          "type": "string"
+        },
+        "proposedPrice": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "message": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    }
+  }
+}

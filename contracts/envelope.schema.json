@@ -1,0 +1,48 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://automarket.furb.br/contracts/envelope.schema.json",
+  "title": "AutoMarket Event Envelope",
+  "type": "object",
+  "required": [
+    "messageId",
+    "correlationId",
+    "type",
+    "version",
+    "occurredAt",
+    "payload"
+  ],
+  "properties": {
+    "messageId": {
+      "type": "string",
+      "minLength": 8
+    },
+    "correlationId": {
+      "type": "string",
+      "minLength": 8
+    },
+    "type": {
+      "type": "string",
+      "enum": [
+        "NOVA_PROPOSTA",
+        "PROPOSTA_ACEITA",
+        "PROPOSTA_RECUSADA",
+        "ANUNCIO_RESERVADO",
+        "ANUNCIO_LIBERADO",
+        "RESERVA_EXPIRADA",
+        "NEGOCIACAO_CANCELADA"
+      ]
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "payload": {
+      "type": "object"
+    }
+  },
+  "additionalProperties": false
+}

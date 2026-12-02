@@ -1,0 +1,69 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://automarket.furb.br/contracts/negociacao_cancelada.schema.json",
+  "title": "Evento NEGOCIACAO_CANCELADA (compensação da Saga)",
+  "type": "object",
+  "required": [
+    "messageId",
+    "correlationId",
+    "type",
+    "version",
+    "occurredAt",
+    "payload"
+  ],
+  "properties": {
+    "messageId": {
+      "type": "string",
+      "minLength": 8
+    },
+    "correlationId": {
+      "type": "string",
+      "minLength": 8
+    },
+    "type": {
+      "type": "string",
+      "const": "NEGOCIACAO_CANCELADA"
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "payload": {
+      "type": "object",
+      "required": [
+        "negotiationId",
+        "vehicleId",
+        "buyerId",
+        "reason",
+        "depositRefunded"
+      ],
+      "properties": {
+        "negotiationId": {
+          "type": "string"
+        },
+        "vehicleId": {
+          "type": "string"
+        },
+        "vehicleTitle": {
+          "type": "string"
+        },
+        "buyerId": {
+          "type": "string"
+        },
+        "sellerId": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "depositRefunded": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

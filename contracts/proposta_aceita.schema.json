@@ -1,0 +1,73 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://automarket.furb.br/contracts/proposta_aceita.schema.json",
+  "title": "Evento PROPOSTA_ACEITA",
+  "type": "object",
+  "required": [
+    "messageId",
+    "correlationId",
+    "type",
+    "version",
+    "occurredAt",
+    "payload"
+  ],
+  "properties": {
+    "messageId": {
+      "type": "string",
+      "minLength": 8
+    },
+    "correlationId": {
+      "type": "string",
+      "minLength": 8
+    },
+    "type": {
+      "type": "string",
+      "const": "PROPOSTA_ACEITA"
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "payload": {
+      "type": "object",
+      "required": [
+        "negotiationId",
+        "vehicleId",
+        "buyerId",
+        "sellerId",
+        "finalPrice"
+      ],
+      "properties": {
+        "negotiationId": {
+          "type": "string"
+        },
+        "reservationId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "vehicleId": {
+          "type": "string"
+        },
+        "vehicleTitle": {
+          "type": "string"
+        },
+        "buyerId": {
+          "type": "string"
+        },
+        "sellerId": {
+          "type": "string"
+        },
+        "finalPrice": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      }
+    }
+  }
+}
